@@ -1,0 +1,32 @@
+# Journal 01 §2e: does the default repetition_penalty (1.05) explain the cost per sequence?
+name: mi300x-01i-no-penalty
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 5
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [bf16, bf16-nopen]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [8192]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  # --generation-config vllm: no repetition_penalty 1.05 from the model's generation_config
+  bf16: { dtype: bfloat16 }
+  bf16-nopen: { dtype: bfloat16, extra_args: ["--generation-config", "vllm"] }
+  bf16-nopen-kvfp8: { dtype: bfloat16, kv_cache_dtype: fp8, extra_args: ["--generation-config", "vllm"] }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 1024 }
+load:
+  mode: concurrency
+  values: [1, 128, 256, 512]
+requests_per_point: { 1: 8, 128: 384, 256: 768, 512: 1024 }
+warmup_requests: 16
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

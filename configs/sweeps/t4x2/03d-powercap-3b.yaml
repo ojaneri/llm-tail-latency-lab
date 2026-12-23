@@ -1,0 +1,29 @@
+# Journal 01 §2i: Qwen2.5-3B, t = 1, under lowered power caps (scripts/run_powercap.sh with CONFIG=this file).
+name: t4x2-03d-powercap-3b
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1
+seed: 6
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [fp16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  fp16: { dtype: float16 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [1, 32, 128]
+requests_per_point: {1: 8, 32: 96, 128: 256}
+warmup_requests: 16
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

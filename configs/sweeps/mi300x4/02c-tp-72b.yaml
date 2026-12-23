@@ -1,0 +1,30 @@
+# Journal 01 §2k: tensor-parallel degree t = 1, 2, 4 for the 72B model (145.4 GB of BF16
+# weights, fits one 192 GB GPU). Larger weight term, so the predicted minimum moves to larger t.
+name: mi300x4-02c-tp-72b
+engine: vllm
+model: Qwen/Qwen2.5-72B-Instruct
+revision: 495f39366efef23836d0cfae4fbe635880d2be31
+seed: 6
+seed_per_cell: true
+server:
+  tp: [1, 2, 4]                     # t = 8 needs eight GPUs (journal 01 §2k)
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]                # vLLM default would cap the batch below c=512
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [1, 8, 32]
+requests_per_point: {1: 4, 8: 16, 32: 64}
+warmup_requests: 8
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

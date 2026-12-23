@@ -1,0 +1,92 @@
+# vLLM serving Deployment for the elasticity/observability part of the study.
+# Reported latency numbers come from bare-metal SLURM runs (see README, "Methodology");
+# Kubernetes adds scheduling and network jitter that is reported separately, never mixed.
+#
+# Before applying:
+#   kubectl create secret generic hf-token --from-literal=token=<your token>   # not committed
+#   pin spec.template.spec.containers[0].image to a digest
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: perflab-model-cache
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 200Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: perflab-vllm
+  labels: { app: perflab-vllm }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }          # GPUs are exclusive; no surge pod
+  selector:
+    matchLabels: { app: perflab-vllm }
+  template:
+    metadata:
+      labels: { app: perflab-vllm }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest   # PIN TO A DIGEST before any measurement
+          args:
+            - --model=$(MODEL)
+            - --tensor-parallel-size=$(TP)
+            - --gpu-memory-utilization=0.90
+            - --max-num-batched-tokens=8192
+            - --port=8000
+          env:
+            - { name: MODEL, value: "Qwen/Qwen2.5-7B-Instruct" }
+            - { name: TP, value: "1" }
+            - { name: HF_HOME, value: /models/hf }
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef: { name: hf-token, key: token, optional: true }
+          ports:
+            - { name: http, containerPort: 8000 }
+          resources:
+            limits:
+              nvidia.com/gpu: "1"          # = TP. For AMD Instinct: amd.com/gpu
+              memory: 64Gi
+            requests:
+              nvidia.com/gpu: "1"
+              cpu: "8"
+              memory: 48Gi
+          startupProbe:                    # model download + load can take minutes
+            httpGet: { path: /health, port: http }
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            periodSeconds: 20
+            failureThreshold: 6
+          volumeMounts:
+            - { name: model-cache, mountPath: /models }
+            - { name: dshm, mountPath: /dev/shm }
+      volumes:
+        - name: model-cache
+          persistentVolumeClaim: { claimName: perflab-model-cache }
+        - name: dshm                       # NCCL/RCCL needs a large /dev/shm for TP > 1
+          emptyDir: { medium: Memory, sizeLimit: 16Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: perflab-vllm
+  labels: { app: perflab-vllm }
+spec:
+  selector: { app: perflab-vllm }
+  ports:
+    - { name: http, port: 8000, targetPort: http }

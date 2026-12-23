@@ -1,0 +1,68 @@
+# Single-node stack: one inference server + the benchmark client.
+#
+#   MODEL=Qwen/Qwen2.5-7B-Instruct TP=1 docker compose -f infra/docker/docker-compose.yml up -d vllm
+#   docker compose -f infra/docker/docker-compose.yml run --rm bench \
+#       python -m benchmarks.run_sweep --config configs/sweeps/01-baseline-prefill-vs-decode.yaml --external http://vllm:8000
+#
+# llama.cpp comparison: `--profile llamacpp up -d llamacpp` (GGUF file under ./models).
+# Secrets: HF_TOKEN is read from the caller's environment and never written to a file here.
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  vllm:
+    build:
+      context: ../..
+      dockerfile: infra/docker/Dockerfile
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-vllm/vllm-openai:latest}
+    image: perflab:local
+    <<: *gpu
+    ipc: host                       # NCCL/RCCL shared memory between TP ranks
+    ulimits: { memlock: -1, stack: 67108864 }
+    environment:
+      - HF_TOKEN
+      - HF_HOME=/models/hf
+    volumes:
+      - ${MODEL_CACHE:-../../models}:/models
+    ports: ["8000:8000"]
+    command: >
+      --model ${MODEL:-Qwen/Qwen2.5-7B-Instruct}
+      --tensor-parallel-size ${TP:-1}
+      --gpu-memory-utilization ${GPU_MEM_UTIL:-0.90}
+      --max-num-batched-tokens ${MAX_BATCHED_TOKENS:-8192}
+      --port 8000
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+
+  llamacpp:
+    profiles: ["llamacpp"]
+    image: ${LLAMACPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    <<: *gpu
+    volumes:
+      - ${MODEL_CACHE:-../../models}:/models
+    ports: ["8080:8080"]
+    command: >
+      -m /models/${GGUF:-model.gguf}
+      --host 0.0.0.0 --port 8080
+      -ngl 999 -c ${CTX:-8192} --parallel ${SLOTS:-16} --cont-batching --metrics
+
+  bench:
+    image: perflab:local
+    profiles: ["bench"]
+    entrypoint: []
+    working_dir: /opt/perflab
+    volumes:
+      - ../../results:/opt/perflab/results
+      - ../../data:/opt/perflab/data
+    command: ["python", "-m", "benchmarks.run_sweep", "--help"]

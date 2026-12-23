@@ -1,0 +1,32 @@
+# Journal 03 §2d: re-run of the four excluded sweep-03b cells (d-0017), with bf16 from the
+# same session. Workload, load, requests and seed are sweep 03b's.
+name: rtx3060-07a-w8a8-long-context-rerun
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # same snapshot as sweeps 01-05
+seed: 0
+reference_quant: bf16
+server:
+  tp: [1]
+  quant: [bf16, int8-w8a8]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+  int8-w8a8:
+    model: RedHatAI/Qwen2.5-3B-Instruct-quantized.w8a8
+    revision: 356a9caa9bd8fbd9b4385b4a8db2849f75f460a9
+    dtype: bfloat16
+workloads:
+  - name: long-context-decode
+    input:  { dist: fixed, mean: 3072 }
+    output: { dist: fixed, mean: 64 }
+load:
+  mode: concurrency
+  values: [8, 32]
+requests_per_point: 600
+warmup_requests: 30
+repetitions: 2
+slo: { ttft_ms: 4000, tpot_ms: 100 }

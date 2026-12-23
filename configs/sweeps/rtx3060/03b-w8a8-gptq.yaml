@@ -1,0 +1,56 @@
+# Journal 03 §2c follow-up arms (d-0011; checkpoints d-0014): INT8 W8A8 (H4) and GPTQ INT4,
+# with a same-day bf16 reference. Workloads, load, repetitions and accuracy settings are
+# exactly sweep 03's, so the speedup can be read against bf16 measured here and set beside
+# the sweep-03 fp8-weight-only speedup (1.33x at decode-heavy concurrency 32).
+name: rtx3060-03b-w8a8-gptq
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # same snapshot as sweeps 01-04
+seed: 0
+reference_quant: bf16
+
+server:
+  tp: [1]
+  quant: [bf16, int8-w8a8, int4-gptq]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+  # INT8 weights per channel + INT8 activations per token (dynamic), compressed-tensors;
+  # lm_head left in 16 bit. Same repo as neuralmagic/... (same commit).
+  int8-w8a8:
+    model: RedHatAI/Qwen2.5-3B-Instruct-quantized.w8a8
+    revision: 356a9caa9bd8fbd9b4385b4a8db2849f75f460a9
+    dtype: bfloat16
+  # Official Qwen GPTQ INT4 (W4A16, group 128, sym, desc_act false); same publisher as the
+  # sweep-03 AWQ arm, so the comparison isolates the algorithm.
+  int4-gptq:
+    model: Qwen/Qwen2.5-3B-Instruct-GPTQ-Int4
+    revision: 68c4276063d1496cdf13d0b8e8221f899bfa77f7
+
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 256 }
+    output: { dist: fixed, mean: 128 }
+  - name: long-context-decode
+    input:  { dist: fixed, mean: 3072 }
+    output: { dist: fixed, mean: 64 }
+
+load:
+  mode: concurrency
+  values: [1, 8, 32]
+
+requests_per_point: 600
+warmup_requests: 30
+repetitions: 2
+
+slo: { ttft_ms: 4000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 64
+  chunk_chars: 4000
+  greedy_tokens: 64

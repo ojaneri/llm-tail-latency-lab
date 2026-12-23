@@ -1,0 +1,29 @@
+# Journal 01 §2i: Qwen2.5-7B at t = 2 only (15.2 GB of FP16 weights do not fit one 16 GB T4). Descriptive.
+name: t4x2-03c-tp2-7b
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 6
+seed_per_cell: true
+server:
+  tp: [2]
+  quant: [fp16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  fp16: { dtype: float16 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [1, 8, 32]
+requests_per_point: {1: 8, 8: 32, 32: 96}
+warmup_requests: 16
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

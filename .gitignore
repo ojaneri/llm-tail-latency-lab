@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+benchmarks/loadgen/build/
+data/eval/
+models/
+# Raw sweep outputs are large; commit only what a journal entry cites (summary + plots),
+# with `git add -f`.
+results/*
+!results/.gitkeep
+# API tokens and other credentials: never committed (infra/devcloud reads .secrets/devcloud.env)
+.secrets/
+*.env
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+dist/

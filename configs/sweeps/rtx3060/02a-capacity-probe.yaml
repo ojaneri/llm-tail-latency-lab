@@ -1,0 +1,37 @@
+# Capacity probe for sweep 02 (not a result): saturation throughput of the
+# mixed-shared-prefix workload under closed-loop overload, with and without prefix caching.
+# Its only use is to place sweep 02's Poisson rates at ~0.3x..1.2x of measured capacity
+# instead of a guess. 300 requests per cell: enough for a mean rate, not for p99 claims.
+name: rtx3060-02a-capacity-probe
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1
+seed: 0
+
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false, true]
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+
+workloads:
+  - name: mixed-shared-prefix          # identical to 02-kv-cache-and-batching-ablation.yaml
+    shared_prefix: 512
+    input:  { dist: lognormal, mean: 1024, sigma: 0.5, min: 600, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+
+load:
+  mode: concurrency
+  values: [64]
+
+requests_per_point: 300
+warmup_requests: 30
+repetitions: 1
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }

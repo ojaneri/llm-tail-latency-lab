@@ -1,0 +1,25 @@
+#cloud-config
+# Rendered by Terraform templatefile(): ${repo_url}, ${repo_ref}.
+package_update: true
+packages:
+  - numactl
+  - hwloc
+  - git
+  - python3-venv
+
+runcmd:
+  # Model cache volume (attached as /dev/sdf; NVMe name on Nitro instances varies).
+  - |
+    DEV=$(lsblk -dpno NAME,SERIAL | awk '/vol/ {print $1}' | tail -1)
+    if [ -n "$DEV" ] && ! blkid "$DEV"; then mkfs.ext4 -q "$DEV"; fi
+    mkdir -p /models && [ -n "$DEV" ] && mount "$DEV" /models && chown ubuntu:ubuntu /models
+  # Docker + NVIDIA container toolkit (already present on the DLAMI; this is idempotent).
+  - command -v docker || (curl -fsSL https://get.docker.com | sh)
+  - nvidia-ctk runtime configure --runtime=docker && systemctl restart docker || true
+  - usermod -aG docker ubuntu
+  # Fixed clocks/persistence: removes one source of run-to-run variance.
+  - nvidia-smi -pm 1 || true
+  - sudo -u ubuntu git clone ${repo_url} /home/ubuntu/perflab
+  - sudo -u ubuntu git -C /home/ubuntu/perflab checkout ${repo_ref}
+  - sudo -u ubuntu bash -c 'cd /home/ubuntu/perflab && python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt'
+  - echo "perflab ready" > /home/ubuntu/PERFLAB_READY

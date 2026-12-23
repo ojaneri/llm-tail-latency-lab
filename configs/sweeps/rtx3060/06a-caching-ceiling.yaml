@@ -1,0 +1,29 @@
+# Journal 02 §9: where does sweep 02's workload saturate with prefix caching on?
+name: rtx3060-06a-caching-ceiling
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # snapshot used by sweeps 01-05
+seed: 21
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [true]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+workloads:
+  - name: mixed-shared-prefix
+    shared_prefix: 512
+    input:  { dist: lognormal, mean: 1024, sigma: 0.5, min: 600, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+load:
+  mode: poisson
+  values: [3.0, 3.4, 3.8, 4.2, 5.0]
+requests_per_point: 600
+warmup_requests: 50
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

@@ -1,0 +1,5 @@
+# Benchmark client and analysis. The inference engine (vLLM / llama.cpp) is NOT listed:
+# it comes from the container image or the cluster's environment, pinned there.
+aiohttp>=3.9
+pyyaml>=6.0
+matplotlib>=3.8

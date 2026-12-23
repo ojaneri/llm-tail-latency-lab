@@ -1,0 +1,29 @@
+# Journal 03 §2d: does reading /metrics every second slow bf16 down? TEMPLATE:
+# run_night_queue.sh replaces ARM (off1, on1, on2, off2) and INTERVAL (0 = no scraping).
+# Every arm is its own server start, with the same prompts.
+name: rtx3060-07b-metrics-ARM
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # same snapshot as sweeps 01-05
+seed: 0
+server_metrics_interval_s: INTERVAL
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 256 }
+    output: { dist: fixed, mean: 128 }
+load:
+  mode: concurrency
+  values: [8, 32]
+requests_per_point: 600
+warmup_requests: 30
+repetitions: 1
+slo: { ttft_ms: 4000, tpot_ms: 100 }

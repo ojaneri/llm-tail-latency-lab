@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "Paper to be published soon. Until then, please cite this repository."
+title: "llm-tail-latency-lab: a benchmark harness for LLM inference tail latency"
+type: software
+authors:
+  - family-names: "Janeri Filho"
+    given-names: "Osvaldo"
+    affiliation: "Universidade Tecnológica Federal do Paraná (UTFPR)"
+    orcid: "https://orcid.org/0009-0000-5869-4947"
+url: "https://github.com/ojaneri/llm-tail-latency-lab"
+license: MIT

@@ -1,0 +1,40 @@
+# Journal 01 §2e: 01h with an FP8 KV cache, which halves the KV bytes. Runs only if ROCm supports it.
+name: mi300x-01j-kv-fp8
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 8
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [bf16-nopen-kvfp8]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [20000]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [true]
+quant_variants:
+  # --generation-config vllm: no repetition_penalty 1.05 from the model's generation_config
+  bf16: { dtype: bfloat16 }
+  bf16-nopen: { dtype: bfloat16, extra_args: ["--generation-config", "vllm"] }
+  bf16-nopen-kvfp8: { dtype: bfloat16, kv_cache_dtype: fp8, extra_args: ["--generation-config", "vllm"] }
+workloads:
+  - name: kv-distinct
+    shared_prefix: 16128
+    prefix_pool: 128
+    input:  { dist: fixed, mean: 16384 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [128, 64, 32, 1]
+requests_per_point: { 128: 256, 64: 192, 32: 96, 1: 8 }
+warmup_requests: { 128: 128, 64: 64, 32: 32, 1: 2 }
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 64
+  chunk_chars: 4000
+  greedy_tokens: 32

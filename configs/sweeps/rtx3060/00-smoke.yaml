@@ -1,0 +1,40 @@
+# Smoke test on the RTX 3060: does the full pipeline run on the real GPU? Numbers are not
+# results (too few requests for a p99 CI); they only check the harness end to end.
+name: rtx3060-00-smoke
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # snapshot used by sweep 01 (2026-12-04)
+seed: 0
+
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.85]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+
+workloads:
+  - name: tiny
+    input:  { dist: fixed, mean: 256 }
+    output: { dist: fixed, mean: 32 }
+
+load:
+  mode: concurrency
+  values: [1, 8]
+
+requests_per_point: 40
+warmup_requests: 5
+repetitions: 1
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 4
+  chunk_chars: 4000
+  greedy_tokens: 16

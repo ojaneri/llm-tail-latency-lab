@@ -1,0 +1,29 @@
+# Journal 01 §2i: decode knee of Qwen2.5-3B on one T4 (FP16; Turing has no native BF16), d-0018 rule.
+name: t4x2-03a-knee-3b
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1
+seed: 6
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [fp16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  fp16: { dtype: float16 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [1, 8, 16, 24, 36, 48, 60, 72, 84, 96, 108, 120, 132, 144, 156, 168, 180, 192, 204, 216, 228, 240, 252, 264, 276, 288, 300, 336, 384]
+requests_per_point: {1: 8, 8: 16, 16: 32, 24: 48, 36: 72, 48: 96, 60: 120, 72: 144, 84: 168, 96: 192, 108: 216, 120: 240, 132: 264, 144: 288, 156: 312, 168: 336, 180: 360, 192: 384, 204: 408, 216: 432, 228: 456, 240: 480, 252: 504, 264: 528, 276: 552, 288: 576, 300: 600, 336: 672, 384: 768}
+warmup_requests: 16
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

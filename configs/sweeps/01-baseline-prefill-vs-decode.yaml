@@ -1,0 +1,43 @@
+# Journal 01: prefill-heavy vs decode-heavy on one GPU, BF16, default KV settings.
+name: 01-baseline-prefill-vs-decode
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct      # pin a revision in the journal entry
+seed: 0
+
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]     # random prompts never share prefixes; off = no noise
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+
+workloads:
+  - name: prefill-heavy
+    input:  { dist: fixed, mean: 4096 }
+    output: { dist: fixed, mean: 64 }
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 1024 }
+  - name: balanced
+    input:  { dist: lognormal, mean: 1024, sigma: 0.6, min: 32, max: 8192 }
+    output: { dist: lognormal, mean: 256, sigma: 0.6, min: 16, max: 2048 }
+
+load:
+  mode: concurrency                  # closed loop here: entry 01 maps the batch-size knee
+  values: [1, 2, 4, 8, 16, 32, 64, 128]
+
+requests_per_point: 1000             # >= metrics.min_samples(99) with margin
+warmup_requests: 50
+repetitions: 3
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 64
+  chunk_chars: 4000
+  greedy_tokens: 32

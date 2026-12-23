@@ -1,0 +1,52 @@
+# Journal 03 scaled to one RTX 3060 (d-0007). No TP arm (single GPU).
+# Ampere has no FP8 tensor cores: vLLM's "fp8" here is weight-only FP8 (activations stay
+# 16-bit). Say so wherever the fp8 result is reported. FP8 KV cache is storage-only.
+name: rtx3060-03-quantization-vs-accuracy-tradeoff
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # snapshot used by sweep 01 (2026-12-04)
+seed: 0
+reference_quant: bf16
+
+server:
+  tp: [1]
+  # bf16-kvfp8 dropped: flashinfer JIT (kv-cache fp8 scaling) requires nvcc/CUDA toolkit,
+  # absent in this WSL venv; documented as unsupported in journal 03.
+  quant: [bf16, fp8-weight-only, int4-awq, int4-awq-7b]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+
+quant_variants:
+  bf16:            { dtype: bfloat16 }
+  fp8-weight-only: { dtype: bfloat16, quantization: fp8 }
+  int4-awq:        { model: Qwen/Qwen2.5-3B-Instruct-AWQ }
+  bf16-kvfp8:      { dtype: bfloat16, kv_cache_dtype: fp8 }
+  # Different model: `comparable: false` keeps summarize from computing a perplexity delta
+  # or speedup against the 3B reference; kept to show what INT4 makes possible on 12 GB.
+  int4-awq-7b:     { model: Qwen/Qwen2.5-7B-Instruct-AWQ, comparable: false }
+
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 256 }
+    output: { dist: fixed, mean: 128 }
+  - name: long-context-decode
+    input:  { dist: fixed, mean: 3072 }
+    output: { dist: fixed, mean: 64 }
+
+load:
+  mode: concurrency
+  values: [1, 8, 32]
+
+requests_per_point: 600
+warmup_requests: 30
+repetitions: 2
+
+slo: { ttft_ms: 4000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 64
+  chunk_chars: 4000
+  greedy_tokens: 64

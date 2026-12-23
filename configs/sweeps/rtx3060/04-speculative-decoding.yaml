@@ -1,0 +1,80 @@
+# Journal 04 scaled to one RTX 3060 (d-0007), revised design of journal 04 §2c (d-0010)
+# and §2d (d-0012). Speculative decoding over the sweep-02 workload shape, on real text.
+# Server knobs fixed at sweep-02's best config (gmu 0.90, budget 4096). Factors:
+# speculation {off, draft 0.5B} x prefix caching {off, on}
+# x Poisson rate {0.75, 1.5, 2.2, 3.0, 3.4, 4.0} = 24 cells x 2 repetitions = 48 cells.
+#
+# d-0012: prompts are wikitext-2 passages with the same per-request token lengths as
+# sweep 02's random-token workload. Random-ID prompts made the model emit degenerate
+# repeating text (journal 04 §3, smoke 04b), so the sweep-02 controls are not reused and
+# spec-off is measured here. The n-gram arm was dropped: alpha 1.37 < 1.5 on text.
+#
+# Acceptance-length gate (journal 04 §2): smoke-test the draft arm on this workload first
+# and drop it, reporting it, if mean acceptance length alpha < 1.5 tokens. Check the greedy
+# outputs against spec-off. ppl alone does not test losslessness (prompt logprobs bypass
+# speculation).
+# VRAM (d-0013): gmu 0.90 covers the whole process. Uncapped, the draft arm does not start
+# (0.09 GiB KV left); with --max-cudagraph-capture-size 64 on both arms it starts with 1.12
+# GiB of KV vs 2.95 GiB for spec-off (smoke 04c, journal 04 §3). Report any preemption.
+name: rtx3060-04-speculative-decoding
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # same snapshot as sweeps 01-03
+seed: 0
+save_output_text: true
+
+server:
+  tp: [1]
+  # The spec axis piggybacks on `quant` because the runner's variant table is
+  # quant_variants; each spec variant carries --speculative-config via extra_args.
+  # d-0013: both arms cap CUDA graphs at batch 64 (-cg64 in the server_id), so the draft
+  # arm fits at gmu 0.90 and the arms differ only in speculation.
+  quant: [bf16-cg64, bf16-specdraft-cg64]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false, true]
+
+quant_variants:
+  bf16-cg64:
+    dtype: bfloat16
+    extra_args: [--max-cudagraph-capture-size, "64"]
+  # Draft-model speculation (method names checked against vLLM 0.34.0's SpeculativeConfig).
+  # Draft revision = HF commit of Qwen/Qwen2.5-0.5B-Instruct read on 2026-12-09.
+  bf16-specdraft-cg64:
+    dtype: bfloat16
+    extra_args:
+      - --max-cudagraph-capture-size
+      - "64"
+      - --speculative-config
+      - '{"method": "draft_model", "model": "Qwen/Qwen2.5-0.5B-Instruct", "revision": "7ae557604adf67be50417f59c2c2f167def9a775", "num_speculative_tokens": 4}'
+
+workloads:
+  - name: mixed-shared-prefix-text     # d-0012; lengths as sweep 02's mixed-shared-prefix
+    shared_prefix: 512
+    input:  { dist: lognormal, mean: 1024, sigma: 0.5, min: 600, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+    prompt_source:
+      kind: text
+      file: data/eval/wikitext2-test.txt
+      sha256: bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+      skip_chars: 300000                # past the text the accuracy check reads
+
+load:
+  mode: poisson
+  # 0.75 probes the low-load end (H4); 1.5/2.2/3.0 match sweep-02 rates; 3.4/4.0 test
+  # whether the ~2.75 req/s ceiling moves (H1). At 0.75 a 600-request cell lasts >= 800 s.
+  values: [0.75, 1.5, 2.2, 3.0, 3.4, 4.0]
+
+requests_per_point: 600
+warmup_requests: 50
+repetitions: 2
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 16
+  chunk_chars: 4000
+  greedy_tokens: 32

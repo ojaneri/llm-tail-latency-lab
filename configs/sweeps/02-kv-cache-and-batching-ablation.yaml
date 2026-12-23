@@ -1,0 +1,39 @@
+# Journal 02: KV-cache capacity and scheduling knobs under open-loop load.
+name: 02-kv-cache-and-batching-ablation
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+seed: 0
+
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.70, 0.80, 0.90]   # KV capacity: the rest of HBM after weights
+  max_num_batched_tokens: [2048, 8192]         # chunked-prefill token budget per step
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false, true]
+  kv_cache_dtype: [auto]
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+
+workloads:
+  - name: mixed-shared-prefix                  # system prompt shared by every request
+    shared_prefix: 1024
+    input:  { dist: lognormal, mean: 2048, sigma: 0.5, min: 1100, max: 8192 }
+    output: { dist: lognormal, mean: 256, sigma: 0.6, min: 16, max: 1024 }
+
+load:
+  mode: poisson                                # open loop: queueing shows up in the tail
+  values: [1, 2, 4, 6, 8, 12]                  # requests/s; set from entry 01's capacity
+
+requests_per_point: 1500
+warmup_requests: 100
+repetitions: 3
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 32
+  chunk_chars: 4000
+  greedy_tokens: 32

@@ -1,0 +1,69 @@
+# Third smoke test for sweep 04 (t-0033): which memory fix lets the draft arm start on the
+# RTX 3060, and does that arm pass the alpha >= 1.5 gate and the greedy check on real text?
+# At gmu 0.90 it does not start: 0.09 GiB KV left, with 1.72 GiB of CUDA graphs vs 0.52 GiB
+# spec-off (journal 04 §3). Raising gmu is not an option: 10.93 GiB are free at startup,
+# so 0.91 is the ceiling (+0.12 GiB). Candidates, both vLLM 0.34.0 options:
+#   cg64       --max-cudagraph-capture-size 64 (target and draft graphs). A choice of this
+#              fix applies to spec-off too, so the spec-off reference carries it as well.
+#   drafteager "enforce_eager": true in --speculative-config (the draft only runs eager).
+# Numbers are checks, not results: one rate, 120 requests, one rep, output text saved.
+# Analysis: python scripts/spec_smoke_analysis.py results/rtx3060-04c-draft-memory-smoke
+name: rtx3060-04c-draft-memory-smoke
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # same snapshot as sweeps 01-04
+seed: 0
+save_output_text: true
+
+server:
+  tp: [1]
+  quant: [bf16-cg64, bf16-specdraft-cg64, bf16-specdraft-drafteager]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+
+quant_variants:
+  bf16-cg64:
+    dtype: bfloat16
+    extra_args: [--max-cudagraph-capture-size, "64"]
+  bf16-specdraft-cg64:
+    dtype: bfloat16
+    extra_args:
+      - --max-cudagraph-capture-size
+      - "64"
+      - --speculative-config
+      - '{"method": "draft_model", "model": "Qwen/Qwen2.5-0.5B-Instruct", "revision": "7ae557604adf67be50417f59c2c2f167def9a775", "num_speculative_tokens": 4}'
+  bf16-specdraft-drafteager:
+    dtype: bfloat16
+    extra_args:
+      - --speculative-config
+      - '{"method": "draft_model", "model": "Qwen/Qwen2.5-0.5B-Instruct", "revision": "7ae557604adf67be50417f59c2c2f167def9a775", "num_speculative_tokens": 4, "enforce_eager": true}'
+
+workloads:
+  - name: mixed-shared-prefix-text     # as in 04-speculative-decoding.yaml (d-0012)
+    shared_prefix: 512
+    input:  { dist: lognormal, mean: 1024, sigma: 0.5, min: 600, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+    prompt_source:
+      kind: text
+      file: data/eval/wikitext2-test.txt
+      sha256: bbf94c53a05abe9ee670d3b6343608095822c85e26de37c70b24fc571964574a
+      skip_chars: 300000
+
+load:
+  mode: poisson
+  values: [1.5]
+
+requests_per_point: 120
+warmup_requests: 10
+repetitions: 1
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 16
+  chunk_chars: 4000
+  greedy_tokens: 32

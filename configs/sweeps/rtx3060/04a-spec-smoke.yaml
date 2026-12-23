@@ -1,0 +1,57 @@
+# Smoke test for sweep 04 (t-0033): do both speculation arms start on the RTX 3060, is the
+# accuracy check lossless (ppl equal to sweep-02's spec-off pc0 config), and what mean
+# acceptance length does each arm reach (gate: alpha >= 1.5, read from the server log's
+# SpecDecoding metrics lines)? Numbers are not results: one rate, few requests, one rep.
+name: rtx3060-04a-spec-smoke
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # same snapshot as sweeps 01-04
+seed: 0
+
+server:
+  tp: [1]
+  # 2026-12-09: the draft arm failed to start at gmu 0.90 (0.09 GiB KV left, 0.19 GiB needed
+  # for one 4096-token sequence; results/rtx3060-04a-spec-smoke/*specdraft*.server.log).
+  # n-gram arm run alone while the draft-arm memory fix is decided.
+  quant: [bf16-specngram]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+
+# Copied verbatim from 04-speculative-decoding.yaml.
+quant_variants:
+  bf16-specdraft:
+    dtype: bfloat16
+    extra_args:
+      - --speculative-config
+      - '{"method": "draft_model", "model": "Qwen/Qwen2.5-0.5B-Instruct", "revision": "7ae557604adf67be50417f59c2c2f167def9a775", "num_speculative_tokens": 4}'
+  bf16-specngram:
+    dtype: bfloat16
+    extra_args:
+      - --speculative-config
+      - '{"method": "ngram", "num_speculative_tokens": 4, "prompt_lookup_min": 2, "prompt_lookup_max": 4}'
+
+workloads:
+  - name: mixed-shared-prefix
+    shared_prefix: 512
+    input:  { dist: lognormal, mean: 1024, sigma: 0.5, min: 600, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+
+load:
+  mode: poisson
+  values: [1.5]
+
+requests_per_point: 120
+warmup_requests: 10
+repetitions: 1
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+# Same settings as sweep 04, so ppl is directly comparable with the spec-off accuracy file.
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 16
+  chunk_chars: 4000
+  greedy_tokens: 32

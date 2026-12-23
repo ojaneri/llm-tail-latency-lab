@@ -1,0 +1,31 @@
+# Journal 01 §2d: long-context decode with the context served from the prefix cache, so decode
+# steps are not mixed with prefill and TPOT shows the KV reads.
+name: mi300x-01g-kv-isolated
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 6
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]                # vLLM default would cap the batch below c=512
+  max_model_len: [20000]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [true]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+workloads:
+  - name: long-context-cached
+    shared_prefix: 16128
+    input:  { dist: fixed, mean: 16384 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [1, 8, 32, 64]
+requests_per_point: { 1: 8, 8: 32, 32: 96, 64: 192 }
+warmup_requests: 4
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

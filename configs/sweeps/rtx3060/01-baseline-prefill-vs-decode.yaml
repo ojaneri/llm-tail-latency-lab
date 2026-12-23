@@ -1,0 +1,49 @@
+# Journal 01 scaled to one RTX 3060 (12 GB, Ampere, 360 GB/s datasheet) under WSL2 (d-0007).
+# Qwen2.5-3B-Instruct at BF16 (~6.2 GB of weights) leaves ~4 GB for KV at gmu 0.90.
+# KV per token (verify against the pinned config.json): 2 * 36 layers * 2 KV heads * 128 * 2 B = 36,864 B.
+# Rough wall time, from the bandwidth bound (~17 ms/token at batch 1): ~40 min per workload
+# per repetition, dominated by concurrency 1 -> ~6 h total. Run overnight.
+name: rtx3060-01-baseline-prefill-vs-decode
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # snapshot used by sweep 01 (2026-12-04)
+seed: 0
+
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+
+workloads:
+  - name: prefill-heavy
+    input:  { dist: fixed, mean: 2048 }
+    output: { dist: fixed, mean: 32 }
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 128 }
+  - name: balanced
+    input:  { dist: lognormal, mean: 512, sigma: 0.6, min: 32, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+
+load:
+  mode: concurrency
+  values: [1, 4, 16, 32, 64, 96, 128]   # brackets the calibrated knee B* ~ 80 (results/calibration-rtx3060.json)
+
+requests_per_point: 600              # >= metrics.min_samples(99) = 563
+warmup_requests: 30
+repetitions: 3
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 32
+  chunk_chars: 4000
+  greedy_tokens: 32

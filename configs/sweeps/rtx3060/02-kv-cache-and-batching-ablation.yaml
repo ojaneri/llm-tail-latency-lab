@@ -1,0 +1,43 @@
+# Journal 02 scaled to one RTX 3060 (d-0007). Reduced factorial: 2 x 2 x 2 server configs.
+# Poisson rates must be re-derived from 01's measured capacity before running.
+name: rtx3060-02-kv-cache-and-batching-ablation
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # snapshot used by sweep 01 (2026-12-04)
+seed: 0
+
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.75, 0.90]
+  max_num_batched_tokens: [1024, 4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false, true]
+
+quant_variants:
+  bf16: { dtype: bfloat16 }
+
+workloads:
+  - name: mixed-shared-prefix
+    shared_prefix: 512
+    input:  { dist: lognormal, mean: 1024, sigma: 0.5, min: 600, max: 3000 }
+    output: { dist: lognormal, mean: 128, sigma: 0.6, min: 16, max: 512 }
+
+load:
+  mode: poisson
+  # ~0.3x, 0.6x, 0.9x, 1.2x of the caching-off saturation rate measured by
+  # 02a-capacity-probe.yaml (2.47 req/s closed loop c=64; 3.67 req/s with caching on).
+  values: [0.75, 1.5, 2.2, 3.0]
+
+requests_per_point: 600
+warmup_requests: 50
+repetitions: 2
+
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 16
+  chunk_chars: 4000
+  greedy_tokens: 32

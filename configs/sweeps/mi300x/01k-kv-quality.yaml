@@ -1,0 +1,45 @@
+# Journal 01 §2f: quality of FP8 KV against a BF16 reference with the same settings, checked by generation.
+name: mi300x-01k-kv-quality
+reference_quant: bf16-nopen
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 8
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [bf16-nopen, bf16-nopen-kvfp8]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [20000]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [true]
+quant_variants:
+  # --generation-config vllm: no repetition_penalty 1.05 from the model's generation_config
+  bf16: { dtype: bfloat16 }
+  bf16-nopen: { dtype: bfloat16, extra_args: ["--generation-config", "vllm"] }
+  bf16-nopen-kvfp8: { dtype: bfloat16, kv_cache_dtype: fp8, extra_args: ["--generation-config", "vllm"] }
+workloads:
+  - name: kv-distinct
+    shared_prefix: 16128
+    prefix_pool: 128
+    input:  { dist: fixed, mean: 16384 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [32]
+requests_per_point: 96
+warmup_requests: 32
+repetitions: 1
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 64
+  chunk_chars: 4000
+  greedy_tokens: 32
+  decode_prompts: 32                   # generation check: the only one that reads the KV cache
+  decode_chars: 1500
+  decode_tokens: 64
+  decode_skip_chars: 256000            # past the text used for perplexity

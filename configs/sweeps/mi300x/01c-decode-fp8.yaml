@@ -1,0 +1,35 @@
+# Journal 01 §2d, optional arm: online FP8 weights on the decode workload of 01a.
+name: mi300x-01c-decode-fp8
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 6
+seed_per_cell: true
+reference_quant: bf16
+server:
+  tp: [1]
+  quant: [fp8]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]                # vLLM default would cap the batch below c=512
+  max_model_len: [8192]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  fp8: { dtype: bfloat16, quantization: fp8 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 1024 }
+load:
+  mode: concurrency
+  values: [1, 32, 128, 512]
+requests_per_point: { 1: 8, 32: 128, 128: 384, 512: 1024 }
+warmup_requests: 16
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }
+accuracy:
+  eval_file: data/eval/wikitext2-test.txt
+  chunks: 64
+  chunk_chars: 4000
+  greedy_tokens: 32

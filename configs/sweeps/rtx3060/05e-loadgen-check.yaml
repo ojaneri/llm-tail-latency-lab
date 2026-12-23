@@ -1,0 +1,29 @@
+# Book Ch5 Table 5.1: the same cells driven by the Python and the native load generator
+# (run twice, --loadgen python / native, into separate result directories).
+name: rtx3060-05e-loadgen-check
+engine: vllm
+model: Qwen/Qwen2.5-3B-Instruct
+revision: aa8e72537993ba99e69dfaafa59ed015b17504d1   # snapshot used by sweeps 01-03
+seed: 5
+seed_per_cell: true                 # fresh prompts per load level (prompt-replay fix)
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [4096]
+  max_model_len: [4096]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+workloads:
+  - name: short
+    input:  { dist: fixed, mean: 256 }
+    output: { dist: fixed, mean: 64 }
+load:
+  mode: concurrency
+  values: [1, 16, 64]
+requests_per_point: 300
+warmup_requests: 20
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }

@@ -1,0 +1,30 @@
+# Journal 01 §2h: decode under a lowered GPU power cap (GPU 0, t = 1). scripts/run_powercap.sh sets
+# the cap and runs this config once per cap, each into results/mi300x8-powercap/cap<W>/.
+name: mi300x8-02d-powercap-7b
+engine: vllm
+model: Qwen/Qwen2.5-7B-Instruct
+revision: a09a35458c702b33eeacc393d103063234e8bc28
+seed: 6
+seed_per_cell: true
+server:
+  tp: [1]
+  quant: [bf16]
+  gpu_memory_utilization: [0.90]
+  max_num_batched_tokens: [8192]
+  max_num_seqs: [512]
+  max_model_len: [8192]
+  enable_chunked_prefill: [true]
+  enable_prefix_caching: [false]
+quant_variants:
+  bf16: { dtype: bfloat16 }
+workloads:
+  - name: decode-heavy
+    input:  { dist: fixed, mean: 128 }
+    output: { dist: fixed, mean: 512 }
+load:
+  mode: concurrency
+  values: [1, 32, 128]
+requests_per_point: {1: 8, 32: 96, 128: 256}
+warmup_requests: 16
+repetitions: 2
+slo: { ttft_ms: 2000, tpot_ms: 100 }
