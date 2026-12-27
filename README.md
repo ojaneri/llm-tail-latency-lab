@@ -23,21 +23,22 @@ By **Osvaldo Janeri Filho** (UTFPR, Brazil) · [ORCID 0009-0000-5869-4947](https
 |---|---|---|
 | Prefix caching, shared 512-token prefix, 3.0 req/s (above the capacity without caching) | RTX 3060, Qwen2.5-3B | requests within the latency objectives (TTFT 2 s, TPOT 100 ms): 0-1.6 % without caching, 98-99 % with it |
 | Chunked prefill, 1024- against 4096-token budget, two highest loads | RTX 3060, Qwen2.5-3B | p99 inter-token latency 52-64 % lower without prefix caching, 24-39 % lower with it |
-| Quantization, decode-heavy, concurrency 1 | RTX 3060, Qwen2.5-3B | FP8 weights: 1.6x output tokens/s, perplexity +0.47 %. INT4-AWQ: 2.4x decode rate, but it fails the quality check |
+| Quantization, decode-heavy, concurrency 1 | RTX 3060, Qwen2.5-3B | FP8 weights: 1.6x output tokens/s and perplexity +0.47 %, but it fails the quality check on 500 prompts (greedy agreement with BF16 0.40, floor 0.5). INT4-AWQ: 2.4x decode rate, but it also fails |
 | Tensor parallelism, concurrency 1 | 4x MI300X, Qwen2.5-72B | time per output token 1.84x lower on two GPUs and 3.15x lower on four |
 | Batching and energy, concurrency 1 against 128 | H100 and MI300X, Qwen2.5-7B | about 54x less GPU energy per output token |
 
 **Conclusions so far**
 - On a workload with a shared prefix, prefix caching had the largest effect of the settings tested.
 - A small prefill budget protects inter-token latency under high load. At low load with caching on, it made it 7-23 % worse.
-- A quantization speedup means nothing without a quality check: the fastest variant failed it.
+- A quantization speedup means nothing without a quality check: INT4-AWQ and FP8 both failed it. FP8 had passed a first check on only 8 prompts. The check measures difference from BF16, not accuracy on a task.
 - On the MI300X, tensor parallelism reduced the time per token up to four GPUs and used more energy per token.
 
 **Limits.** Synthetic workloads, few models, two or three repetitions per cell. The MI300X
 runs used a rented virtual machine and the H100 a cloud container. Each result holds for its
 hardware, model and load, and should not be read as a general ranking of GPUs.
 
-Summaries of two RTX 3060 sweeps are in `results/`. The other results in the table come from
+Summaries of two RTX 3060 sweeps are in `results/`. The FP8 quality and speedup columns there rest on the first check, on 8 prompts,
+and are superseded by the 500-prompt check above (corrected 2026-12-27). The other results in the table come from
 data that will be released with the paper.
 
 ## Architecture
